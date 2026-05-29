@@ -2,20 +2,19 @@
 
 `hongxunpan/business-decision` 用于表达业务动作是否允许执行，以及不允许时的结构化原因。
 
-当前包处于 skeleton 阶段，先锁定包名、Composer 包名与命名空间：
-
 - GitHub 仓库：`HongXunPan/business-decision`
 - Composer 包：`hongxunpan/business-decision`
 - PHP 命名空间：`HongXunPan\BusinessDecision\`
 
 ## 定位
 
-本包计划承接：
+本包承接中性的业务决策原语：
 
-- 业务拒绝原因对象，例如 `BusinessError`；
-- 业务决策结果对象，例如 `BusinessDecision`；
-- 错误目录基类，例如 `BusinessErrorCatalog`；
-- decision / error guard，例如 `throwIfDenied()`、`throwIfError()`。
+- `BusinessDecision`：表达业务动作 `allowed / denied` 的决策结果；
+- `BusinessError`：表达单个结构化拒绝原因，可被业务项目扩展或包装；
+- `BusinessErrorCatalog`：从定义表创建 `BusinessError`，并可生成 `BusinessDecision`；
+- `BusinessDecisionException`：shared 默认异常；
+- `UndefinedBusinessErrorException`：未定义业务错误码异常。
 
 本包不承接：
 
@@ -24,14 +23,82 @@
 - ORM / DB 查询；
 - 权限系统；
 - 具体业务错误文案；
-- 具体业务 Ability 规则。
+- 具体业务 Ability 规则；
+- `DecisionGuard` / `BusinessErrorGuard`；
+- `denyUnless()` / `whenAllow()`。
 
-## 当前阶段
+## 基本用法
 
-当前仅提供最小包标识类与 skeleton 测试。第一批 core 实现前，以父任务单与计划文档为准：
+```php
+use HongXunPan\BusinessDecision\BusinessDecision;
+use HongXunPan\BusinessDecision\BusinessError;
 
-- `code/composer-packages/任务/2026-05/2026-05-28-business-decision-拆包计划.md`
-- `计划/共享Composer包工作区规划-v0.1/08-business-decision包拆包计划-v0.1.md`
+$error = new BusinessError(
+    'publish_status_invalid',
+    '当前状态不允许发布',
+    ['status' => 'archived']
+);
+
+$decision = BusinessDecision::denied($error);
+
+if ($decision->isDenied()) {
+    $blocker = $decision->requireError()->toBlocker();
+}
+```
+
+允许结果使用：
+
+```php
+$decision = BusinessDecision::allowed();
+$decision->throwIfDenied();
+```
+
+拒绝结果默认抛出 `BusinessDecisionException`：
+
+```php
+$decision = BusinessDecision::denied($error);
+$decision->throwIfDenied();
+```
+
+## 错误目录
+
+```php
+use HongXunPan\BusinessDecision\BusinessErrorCatalog;
+
+final class AnnouncementErrorCatalog extends BusinessErrorCatalog
+{
+    public const PUBLISH_STATUS_INVALID = 'publish_status_invalid';
+
+    protected const DEFINITIONS = [
+        self::PUBLISH_STATUS_INVALID => [
+            'message' => '当前状态不允许发布',
+            'extra' => [
+                'field' => 'publish_status',
+            ],
+        ],
+    ];
+}
+
+$error = AnnouncementErrorCatalog::when(
+    $cannotPublish,
+    AnnouncementErrorCatalog::PUBLISH_STATUS_INVALID
+);
+
+$decision = AnnouncementErrorCatalog::decisionWhen(
+    $cannotPublish,
+    AnnouncementErrorCatalog::PUBLISH_STATUS_INVALID
+);
+```
+
+## 与业务 Ability 的关系
+
+具体业务 `Ability` 仍应留在业务项目内。推荐业务项目在自己的 `BaseAbility` 中提供：
+
+- `denyWhen(...)`；
+- `assertAllowed(BusinessDecision $decision)`；
+- 项目异常适配，例如转换成 `ApiException`。
+
+本包只表达“决策结果”和“拒绝原因”，不判断具体资源动作是否允许。
 
 ## 验证
 
